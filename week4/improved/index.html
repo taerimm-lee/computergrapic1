@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>복합 연구시설 — 관찰 뷰어</title><link rel="stylesheet" href="demo.css">
+<style>
+.wrap{grid-template-columns:minmax(0,1fr) 18rem;height:100vh;height:100dvh;min-height:500px}.stage{display:grid;grid-template-rows:minmax(240px,1fr) auto auto;align-items:stretch;justify-content:stretch;min-height:0;overflow:auto}.viewport{position:relative;min-height:0}.stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;max-height:none;cursor:grab}
+canvas:focus-visible{outline:2px solid var(--d-accent);outline-offset:-2px}.readings{padding:10px 14px;white-space:pre-wrap;font:12px/1.6 monospace;color:var(--d-ink)}
+.instructions{padding:0 14px}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1}.panel h1{font-size:16px}.section{border-top:1px solid var(--d-line);padding-top:12px;margin-top:12px}.section h2{font-size:12px;color:var(--d-ink);margin:0 0 8px}.status{background:var(--d-bg-soft);padding:10px;border-left:3px solid var(--d-accent);margin-bottom:12px}.status strong{display:block;color:var(--d-ink);font-size:14px}.status p{margin:4px 0}.status small{color:var(--d-muted)}.panel select{width:100%;padding:8px;border:1px solid var(--d-line-strong);border-radius:4px;background:var(--d-bg);color:var(--d-ink);font:inherit;margin:5px 0 10px}.panel label{color:var(--d-ink);font-weight:600}.visibility-list label{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:400}.visibility-list input{accent-color:var(--d-accent)}.view-label{position:absolute;top:12px;left:12px;padding:5px 9px;background:var(--d-bg);color:var(--d-ink);border:1px solid var(--d-line-strong);border-radius:4px;pointer-events:none}.comparison-guides{position:absolute;inset:0;pointer-events:none;overflow:hidden}.guide{position:absolute;border-color:#263e51;opacity:.75}.guide.horizontal{left:0;right:0;border-top:1px dashed}.guide.vertical{top:0;bottom:0;border-left:1px dashed}.guide span{position:absolute;background:#fff;color:#203548;padding:1px 4px;font:11px sans-serif}.guide.horizontal span{right:4px;top:2px}.guide.vertical span{left:3px;top:54px}.actions .btn{margin-bottom:0}#visibility-status{color:var(--d-muted);margin:8px 0}
+@media(max-width:900px){.wrap{display:block;height:auto}.panel{border-left:0;max-height:none}.stage{height:100vh;height:100dvh;min-height:500px}}
+.guide span{white-space:nowrap}
+</style></head><body>
+<div class="wrap"><div class="stage">
+<div class="viewport"><canvas id="cv" tabindex="0" aria-label="다층 연구시설의 3차원 모델. 드래그로 회전, Shift 드래그로 이동, 휠로 확대">WebGL2를 지원하는 브라우저에서 실행하세요.</canvas><div class="comparison-guides" id="comparison-guides" aria-hidden="true"></div><div class="view-label" id="view-label">전체 보기 · 원근</div></div>
+<p class="instructions">기본 드래그: 관찰 중심 주위 회전 · Shift+드래그 / 오른쪽 드래그: 수평·수직 평행 이동 · 휠 확대: 커서 위치로 접근 · 휠 축소: 거리 조절<br>방향키 ↑↓: 수직 이동 · ←→: 수평 이동 · + / −: 거리 조절 · Home: 전체 보기 (직교 비교에서는 이동 잠금)</p>
+<pre class="readings" id="readings"></pre></div>
+<div class="panel"><h1>복합 연구시설 관찰</h1><p class="sub">명판과 장치 관찰 · 직교 비교</p>
+<div id="student-ui"></div>
+<div class="section"><div class="actions"><button class="btn" id="home" type="button">전체 보기</button><button class="btn" id="measure" type="button">측정 시작 / 초기화</button></div></div>
+
+</div></div>
+<script src="demo.js"></script><script src="d04-inspection-model.js?v=3f1b6bc733"></script><script src="d04-inspection-controls.js"></script><script src="d04-inspection-viewer.js?v=8a4c2fbf62"></script><script src="d04-inspection-student.js?v=e71bc4da3b"></script>
+</body></html>
