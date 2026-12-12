@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3주차 실습 2 — 두 행성</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f16; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+
+<script>
+/* ============================================================================
+   3주차 실습 1 — 출발점 파일
+
+   삼각형 하나를 그리는 가장 작은 WebGL2 프로그램입니다.
+   이 파일 하나에 세 개의 프로그램이 모두 들어 있습니다.
+
+     ① 메인 애플리케이션 — 이 <script> 안의 JavaScript (CPU 에서 실행)
+     ② 버텍스 셰이더    — 아래 VS_SOURCE 문자열     (GPU 에서 실행)
+     ③ 프래그먼트 셰이더 — 아래 FS_SOURCE 문자열     (GPU 에서 실행)
+
+   강의 자료의 「실습 1」 을 보며 단계별로 고쳐 나가면 됩니다.
+   ============================================================================ */
+'use strict';
+
+/* ══════════════════════════════════════════════════════════════════════════
+   1. 메시 데이터 — 이 숫자들이 전부입니다
+   ──────────────────────────────────────────────────────────────────────────
+   각 버퍼의 "같은 번째" 값이 같은 정점의 정보입니다.
+   아래 두 함수가 { positions, normals, colors, indices } 를 만들어 돌려줍니다.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+// 중심이 원점인 직육면체. 각 면은 바깥에서 볼 때 반시계 방향 꼭짓점 4개.
+function makeBox(sx, sy, sz, r, g, b) {
+  const x = sx / 2, y = sy / 2, z = sz / 2;
+  const faces = [
+    { n: [0, 0, 1],  v: [[-x,-y, z], [ x,-y, z], [ x, y, z], [-x, y, z]] },   // 앞
+    { n: [0, 0, -1], v: [[ x,-y,-z], [-x,-y,-z], [-x, y,-z], [ x, y,-z]] },   // 뒤
+    { n: [1, 0, 0],  v: [[ x,-y, z], [ x,-y,-z], [ x, y,-z], [ x, y, z]] },   // 오른쪽
+    { n: [-1, 0, 0], v: [[-x,-y,-z], [-x,-y, z], [-x, y, z], [-x, y,-z]] },   // 왼쪽
+    { n: [0, 1, 0],  v: [[-x, y, z], [ x, y, z], [ x, y,-z], [-x, y,-z]] },   // 위
+    { n: [0, -1, 0], v: [[-x,-y,-z], [ x,-y,-z], [ x,-y, z], [-x,-y, z]] },   // 아래
+  ];
+  const positions = [], normals = [], colors = [], indices = [];
+  faces.forEach((f, i) => {
+    for (const p of f.v) {
+      positions.push(p[0], p[1], p[2]);
+      normals.push(f.n[0], f.n[1], f.n[2]);
+      colors.push(r, g, b);
+    }
+    const o = i * 4;
+    indices.push(o, o + 1, o + 2, o, o + 2, o + 3);   // 면 하나 = 삼각형 2개
+  });
+  return {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    colors: new Float32Array(colors),
+    indices: new Uint16Array(indices),
+  };
+}
+
+// 위도(phi 0~PI) × 경도(theta 0~2PI) 격자로 만드는 구.
+function makeSphere(radius, rows, cols, red, green, blue) {
+  const positions = [], normals = [], colors = [], indices = [];
+  for (let i = 0; i <= rows; i++) {
+    const phi = Math.PI * i / rows;
+    for (let j = 0; j <= cols; j++) {
+      const theta = 2 * Math.PI * j / cols;
+      const nx = Math.sin(phi) * Math.cos(theta);
+      const ny = Math.cos(phi);
+      const nz = Math.sin(phi) * Math.sin(theta);
+      positions.push(radius * nx, radius * ny, radius * nz);
+      normals.push(nx, ny, nz);
+      colors.push(red, green, blue);
+    }
+  }
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      const topLeft = i * (cols + 1) + j;
+      const bottomLeft = topLeft + cols + 1;
+      const topRight = topLeft + 1;
+      const bottomRight = bottomLeft + 1;
+      indices.push(topLeft, bottomLeft, topRight, topRight, bottomLeft, bottomRight);
+    }
+  }
+  return {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    colors: new Float32Array(colors),
+    indices: new Uint16Array(indices),
+  };
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   2. 버텍스 셰이더 — 정점 하나마다 한 번씩 실행됩니다
+   ══════════════════════════════════════════════════════════════════════════ */
+const VS_SOURCE = `#version 300 es
+
+layout(location=0) in vec3 aPos;      // 정점 위치 버퍼에서 들어온다
+layout(location=1) in vec3 aNormal;   // 법선 버퍼
+layout(location=3) in vec3 aColor;    // 정점 색 버퍼
+
+uniform float uTime;                  // 초 단위 시간 — 모든 정점이 같은 값을 받는다
+uniform mat4 uModel;                  // 물체를 세계 속 제자리에 놓는 행렬
+uniform mat4 uViewProj;               // 카메라에서 본 모습 + 원근
+
+out vec3 vColor;                      // 프래그먼트 셰이더로 넘길 값
+out vec3 vNormal;
+out vec3 vSurf;
+
+void main() {
+  vColor  = aColor;
+  vNormal = mat3(uModel) * aNormal;   // 물체가 돌면 법선도 같이 돌아야 한다
+  vSurf = aNormal;
+
+  gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+}
+`;
+
+/* ══════════════════════════════════════════════════════════════════════════
+   3. 프래그먼트 셰이더 — 픽셀 하나마다 한 번씩 실행됩니다
+   ══════════════════════════════════════════════════════════════════════════ */
+const FS_SOURCE = `#version 300 es
+precision highp float;                // 실수 정밀도 선언 — 여기서는 필수입니다
+
+in vec3 vColor;                       // 버텍스 셰이더가 보낸 값이 "보간되어" 들어온다
+in vec3 vNormal;
+in vec3 vSurf;
+
+uniform float uTime;
+uniform vec3 uPlanetColor;
+uniform bool uSmallPlanet;
+
+out vec4 fragColor;                   // 이 픽셀의 최종 색
+
+float hash31(vec3 p) {
+  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+float noise3(vec3 p) {
+  vec3 cell = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float z0 = mix(
+    mix(hash31(cell), hash31(cell + vec3(1.0, 0.0, 0.0)), f.x),
+    mix(hash31(cell + vec3(0.0, 1.0, 0.0)), hash31(cell + vec3(1.0, 1.0, 0.0)), f.x), f.y);
+  float z1 = mix(
+    mix(hash31(cell + vec3(0.0, 0.0, 1.0)), hash31(cell + vec3(1.0, 0.0, 1.0)), f.x),
+    mix(hash31(cell + vec3(0.0, 1.0, 1.0)), hash31(cell + vec3(1.0, 1.0, 1.0)), f.x), f.y);
+  return mix(z0, z1, f.z);
+}
+
+float fbm(vec3 p) {
+  float value = 0.0;
+  float amplitude = 0.5;
+  for (int octave = 0; octave < 4; octave++) {
+    value += amplitude * noise3(p);
+    p = p * 2.0 + vec3(17.0, 31.0, 47.0);
+    amplitude *= 0.5;
+  }
+  return value / 0.9375;
+}
+
+vec3 pastelRainbow(float value) {
+  vec3 color = mix(vec3(1.0, 0.57, 0.76), vec3(1.0, 0.75, 0.62), smoothstep(0.0, 0.2, value));
+  color = mix(color, vec3(1.0, 0.94, 0.55), smoothstep(0.2, 0.4, value));
+  color = mix(color, vec3(0.57, 0.96, 0.79), smoothstep(0.4, 0.6, value));
+  color = mix(color, vec3(0.57, 0.82, 1.0), smoothstep(0.6, 0.8, value));
+  color = mix(color, vec3(0.83, 0.67, 1.0), smoothstep(0.8, 0.9, value));
+  return mix(color, vec3(1.0, 0.57, 0.76), smoothstep(0.9, 1.0, value));
+}
+
+void main() {
+  vec3 N = normalize(vNormal);
+  vec3 L = normalize(vec3(0.45, 0.8, 0.35));
+  float diff = max(dot(N, L), 0.0);
+  vec3 surface = normalize(vSurf);
+  vec3 color;
+  if (uSmallPlanet) {
+    float ice = fbm(surface * 3.5);
+    float terrain = noise3(surface * 9.0);
+    float crater = smoothstep(0.62, 0.70, terrain);
+    float rim = smoothstep(0.54, 0.62, terrain) * (1.0 - smoothstep(0.62, 0.70, terrain));
+    color = mix(vec3(0.62, 0.88, 0.88), vec3(0.72, 0.79, 0.98), smoothstep(0.25, 0.75, ice));
+    color = mix(color, vec3(0.48, 0.69, 0.84), crater * 0.35);
+    color = mix(color, vec3(0.91, 0.98, 1.0), rim * 0.45);
+  } else {
+    float bend = (fbm(surface * 2.0) - 0.5) * 0.15;
+    float bands = 0.5 + 0.5 * sin((surface.y + bend) * 7.0);
+    color = pastelRainbow(bands);
+  }
+  fragColor = vec4(color * (0.65 + 0.35 * diff), 1.0);
+}
+`;
+
+/* ══════════════════════════════════════════════════════════════════════════
+   4. WebGL 준비
+   ══════════════════════════════════════════════════════════════════════════ */
+const canvas = document.getElementById('glcanvas');
+const gl = canvas.getContext('webgl2');
+if (!gl) {
+  document.body.innerHTML =
+    '<p style="color:#fff;font:16px sans-serif;padding:2rem">' +
+    'WebGL2 를 사용할 수 없습니다. 최신 Chrome 또는 Edge 로 열어 주세요.</p>';
+  throw new Error('no webgl2');
+}
+
+// 셰이더 문자열을 컴파일한다. 실패하면 오류에 "몇 줄"인지 나온다.
+function compileShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const kind = (type === gl.VERTEX_SHADER) ? '버텍스' : '프래그먼트';
+    throw new Error(kind + ' 셰이더 오류\n' + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+// 두 셰이더를 하나의 "프로그램" 으로 묶는다.
+function createProgram(vsSource, fsSource) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSource));
+  gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSource));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error('링크 오류\n' + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+const program = createProgram(VS_SOURCE, FS_SOURCE);
+const ringProgram = createProgram(`#version 300 es
+uniform mat4 uViewProj;
+uniform mat4 uRingModel;
+out vec2 vRingPosition;
+
+void main() {
+  vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
+  vRingPosition = corner * 2.1;
+  gl_Position = uViewProj * uRingModel * vec4(vRingPosition, 0.0, 1.0);
+}
+`, `#version 300 es
+precision highp float;
+in vec2 vRingPosition;
+out vec4 fragColor;
+
+void main() {
+  float radius = length(vRingPosition);
+  float ring = smoothstep(1.48, 1.58, radius) * (1.0 - smoothstep(1.98, 2.08, radius));
+  if (ring < 0.001) discard;
+  float grain = 0.78 + 0.22 * sin(3.0 * atan(vRingPosition.y, vRingPosition.x) + radius * 9.0);
+  fragColor = vec4(1.0, 1.0, 1.0, ring * 0.82 * grain);
+}
+`);
+const ringVao = gl.createVertexArray();
+const ringViewProjLoc = gl.getUniformLocation(ringProgram, 'uViewProj');
+const ringModelLoc = gl.getUniformLocation(ringProgram, 'uRingModel');
+const starProgram = createProgram(`#version 300 es
+void main() {
+  vec2 position = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
+}
+`, `#version 300 es
+precision highp float;
+
+uniform float uTime;
+uniform float uPixelRatio;
+uniform vec2 uResolution;
+out vec4 fragColor;
+
+float hash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise2(vec2 p) {
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(cell), hash21(cell + vec2(1.0, 0.0)), f.x),
+             mix(hash21(cell + vec2(0.0, 1.0)), hash21(cell + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  return 0.57 * noise2(p) + 0.29 * noise2(p * 2.0) + 0.14 * noise2(p * 4.0);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  vec2 rotated = vec2(dot(uv, vec2(0.866, 0.5)), dot(uv, vec2(-0.5, 0.866)));
+  vec2 ellipse = (rotated - vec2(0.0, 0.36)) / vec2(2.2, 0.36);
+  float ringDistance = abs(length(ellipse) - 1.0);
+  float ring = 1.0 - smoothstep(0.12, 0.5, ringDistance);
+  float tint = smoothstep(-0.9, 0.9, rotated.x);
+  vec3 galaxy = mix(vec3(0.32, 0.34, 0.72), vec3(0.44, 0.48, 0.82), tint);
+  galaxy = mix(galaxy, vec3(0.48, 0.68, 1.0), smoothstep(0.2, 1.0, tint));
+  float clouds = fbm(rotated * 5.0);
+
+  vec2 pixel = gl_FragCoord.xy / uPixelRatio;
+  vec2 cell = floor(pixel / 40.0);
+  vec2 offset = vec2(hash21(cell), hash21(cell + vec2(19.3, 7.1)));
+  vec2 starPosition = (cell + 0.15 + 0.7 * offset) * 40.0;
+  float star = 1.0 - smoothstep(0.3, 1.3, length(pixel - starPosition));
+  float seed = hash21(cell + vec2(47.2, 13.8));
+  float twinkle = 0.7 + 0.3 * sin(uTime * (0.8 + seed) + seed * 6.28318);
+  float brightness = step(0.65, seed) * (0.25 + 0.35 * seed) * star * twinkle;
+  vec3 space = mix(vec3(0.48, 0.27, 0.37), vec3(0.66, 0.42, 0.52), smoothstep(-0.5, 0.5, uv.y));
+  space = mix(space, vec3(0.58, 0.38, 0.52), 0.25 * smoothstep(-0.8, 0.8, uv.x));
+  fragColor = vec4(space + galaxy * ring * (0.10 + 0.10 * clouds)
+                   + vec3(0.8, 0.88, 1.0) * brightness, 1.0);
+}
+`);
+const starVao = gl.createVertexArray();
+const starTimeLoc = gl.getUniformLocation(starProgram, 'uTime');
+const starPixelRatioLoc = gl.getUniformLocation(starProgram, 'uPixelRatio');
+const starResolutionLoc = gl.getUniformLocation(starProgram, 'uResolution');
+
+// uniform 의 "위치"를 이름으로 찾아 둔다. 매 프레임 찾으면 느리다.
+const uTimeLoc = gl.getUniformLocation(program, 'uTime');
+const uModelLoc = gl.getUniformLocation(program, 'uModel');
+const uViewProjLoc = gl.getUniformLocation(program, 'uViewProj');
+const uPlanetColorLoc = gl.getUniformLocation(program, 'uPlanetColor');
+const uSmallPlanetLoc = gl.getUniformLocation(program, 'uSmallPlanet');
+
+/* ══════════════════════════════════════════════════════════════════════════
+   4×4 행렬 도구 — 열 우선(column-major): 배열의 앞 4개가 1열, m[12..14] 가 이동
+   ══════════════════════════════════════════════════════════════════════════ */
+const M4 = {
+  identity() {
+    return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  },
+  translate(tx, ty, tz) {
+    return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, tx,ty,tz,1]);
+  },
+  scale(sx, sy, sz) {
+    return new Float32Array([sx,0,0,0, 0,sy,0,0, 0,0,sz,0, 0,0,0,1]);
+  },
+  rotateX(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]);
+  },
+  rotateY(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]);
+  },
+  rotateZ(a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    return new Float32Array([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]);
+  },
+  // a · b — 정점에는 b 가 먼저 적용된다
+  multiply(a, b) {
+    const r = new Float32Array(16);
+    for (let col = 0; col < 4; col++)
+      for (let row = 0; row < 4; row++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) sum += a[k*4 + row] * b[col*4 + k];
+        r[col*4 + row] = sum;
+      }
+    return r;
+  },
+};
+
+/* ══════════════════════════════════════════════════════════════════════════
+   5. 버퍼를 만들어 GPU 메모리로 보낸다
+   ──────────────────────────────────────────────────────────────────────────
+   VAO(Vertex Array Object) 는 "어떤 버퍼를 몇 번 자리에 어떻게 읽을지"를
+   한 묶음으로 기억해 두는 것입니다. 그려야 할 때 이것만 bind 하면 됩니다.
+   ══════════════════════════════════════════════════════════════════════════ */
+function createMesh(mesh) {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+
+  function attribute(data, location, size) {
+    if (!data) return;
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);   // ← CPU 에서 GPU 로 복사
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+  }
+  attribute(mesh.positions, 0, 3);   // location 0 ← aPos
+  attribute(mesh.normals,   1, 3);   // location 1 ← aNormal
+  attribute(mesh.colors,    3, 3);   // location 3 ← aColor
+
+  const ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+
+  gl.bindVertexArray(null);
+  return { vao: vao, count: mesh.indices.length };
+}
+
+const ball = createMesh(makeSphere(1.3, 64, 128, 1.0, 1.0, 1.0));
+const planets = [
+  { orbitRadius: 0, scale: 1.0, small: false, speed: 0.16 },
+  { orbitRadius: 3.8, scale: 0.4, small: true, speed: 0.8 },
+];
+
+/* ══════════════════════════════════════════════════════════════════════════
+   6. 매 프레임 그린다
+   ══════════════════════════════════════════════════════════════════════════ */
+const startTime = performance.now();
+
+function render() {
+  // 캔버스 크기를 화면에 맞춘다 (고해상도 화면 대응)
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.floor(canvas.clientWidth * dpr);
+  const h = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+
+  // 화면을 지운다
+  gl.enable(gl.DEPTH_TEST);   // 앞에 있는 것만 남긴다
+  gl.clearColor(0.04, 0.06, 0.10, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  const time = (performance.now() - startTime) / 1000;
+
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.useProgram(starProgram);
+  gl.uniform1f(starTimeLoc, time);
+  gl.uniform1f(starPixelRatioLoc, dpr);
+  gl.uniform2f(starResolutionLoc, canvas.width, canvas.height);
+  gl.bindVertexArray(starVao);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.depthMask(true);
+  gl.enable(gl.DEPTH_TEST);
+
+  // 카메라 — 기본 변환만 쌓는다. 먼저 놓은 변환이 정점에 먼저 적용된다.
+  const aspect = canvas.width / canvas.height;
+  let camera = M4.identity();
+  camera = M4.multiply(M4.translate(0, 0, -8), camera);
+  const perspective = new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, -1 / 8,
+    0, 0, 0, 1,
+  ]);
+  camera = M4.multiply(perspective, camera);
+  const viewHeight = Math.max(4.48, 4.48 / aspect);
+  camera = M4.multiply(M4.scale(1 / (viewHeight * aspect), 1 / viewHeight, -1 / 30), camera);
+  const viewProj = camera;
+
+  gl.useProgram(program);                 // ← uniform 을 넣기 전에 반드시 먼저!
+  gl.uniform1f(uTimeLoc, time);
+  gl.uniformMatrix4fv(uViewProjLoc, false, viewProj);
+
+  gl.bindVertexArray(ball.vao);
+  for (const planet of planets) {
+    const orbit = M4.multiply(M4.rotateZ(time * 0.25), M4.translate(planet.orbitRadius, 0, 0));
+    const spinAngle = time * planet.speed;
+    const spin = M4.rotateY(spinAngle);
+    const size = M4.scale(planet.scale, planet.scale, planet.scale);
+    const model = M4.multiply(orbit, M4.multiply(spin, size));
+    gl.uniformMatrix4fv(uModelLoc, false, model);
+    gl.uniform1i(uSmallPlanetLoc, planet.small);
+    gl.drawElements(gl.TRIANGLES, ball.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  gl.useProgram(ringProgram);
+  const ringTilt = M4.multiply(M4.rotateZ(-0.3), M4.rotateX(1.05));
+  const ringModel = M4.multiply(ringTilt, M4.rotateZ(time * planets[0].speed));
+  gl.uniformMatrix4fv(ringViewProjLoc, false, viewProj);
+  gl.uniformMatrix4fv(ringModelLoc, false, ringModel);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.bindVertexArray(ringVao);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.depthMask(true);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
