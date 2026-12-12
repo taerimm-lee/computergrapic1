@@ -2,6 +2,8 @@
 
 삼각형 하나만 그리던 출발 코드를 단계별로 고쳐서, 조명을 받는 공과 바닥이 있는 3D 장면으로 완성했습니다. 코드는 [task1.html](task1.html)에 있습니다.
 
+[실습 1 실행하기](https://taerimm-lee.github.io/computergrapic1/week3/task1.html)
+
 ---
 
 ## 1. 개요와 6개 구역 설명
@@ -156,6 +158,8 @@ void main() {
 # 3주차 실습 2: 롤리팝 캔디 행성계
 
 코드는 [task2.html](task2.html)에 있습니다.
+
+[실습 2 실행하기](https://taerimm-lee.github.io/computergrapic1/week3/task2.html)
 
 ### 결과 화면
 
