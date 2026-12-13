@@ -1,5 +1,13 @@
 # 6주차 실습 보고서
 
+## GitHub Pages 링크
+
+- [실습 1 · 단계별 재질 만들기](https://taerimm-lee.github.io/computergrapic1/week6/task1.html)
+- [실습 2 · 나만의 행성 탈라사](https://taerimm-lee.github.io/computergrapic1/week6/task2.html)
+- [이번 주차 보고서](https://taerimm-lee.github.io/computergrapic1/week6/week6.md)
+
+> **메모:** 푸시 후 실제 주소가 맞는지 한 번 더 확인해 주세요.
+
 ## 실습 1 · 단계별 재질 만들기와 필터링
 
 색 맵에서 시작해 PBR 재질, ARM 데이터, 접선 공간 노멀, 환경 반사를 차례로 확인했다. 아래 캡처는 `week6/images/`에 실제로 저장된 PNG 파일을 사용한다.
