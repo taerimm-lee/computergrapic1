@@ -19,14 +19,62 @@
     {id:'bounces',type:'select',label:'Path 최대 반사',value:'2',options:[
       {value:'1',label:'1회'}, {value:'2',label:'2회'}, {value:'3',label:'3회'}, {value:'4',label:'4회'}]},
     {id:'advanced',type:'check',label:'거울·굴절·환경 반사',value:true}
-  ]);
-  // TODO (실습 2): 여러 실제 기기의 측정 결과를 바탕으로 이 자동 선택 규칙을 수정한다.
-  // PC/노트북 구분은 브라우저가 보장하지 않으므로 저장한 기기별 설정이나 간단한 벤치마크를 활용할 수 있다.
-  function chooseInitialProfile(){
-    const mobile=navigator.userAgentData?.mobile || matchMedia('(pointer:coarse)').matches;
-    return mobile?{name:'모바일 기본값',resolution:'320',samples:'4',bounces:'1',advanced:false}
-                 :{name:'데스크톱 기본값',resolution:'640',samples:'8',bounces:'2',advanced:true};
+  ],function(values,id){
+    if(['resolution','samples','bounces','advanced'].includes(id)){
+      saveDeviceProfile();
+      updateProfileText(isMobileDevice()?'모바일 저장 설정':'데스크톱 저장 설정');
+    }
+  });
+  const STORAGE_PREFIX='computergrapic1:week7-task2-profile:';
+  const profileElement=document.querySelector('#profile');
+
+  function isMobileDevice(){
+    const coarsePointer=matchMedia('(pointer: coarse)').matches;
+    const touchOnly=matchMedia('(hover: none)').matches;
+    const mobileUA=navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    return !!(mobileUA || (coarsePointer && touchOnly));
   }
+
+  function chooseInitialProfile(){
+    const mobile=isMobileDevice();
+    const deviceKey=mobile?'mobile':'desktop';
+    const defaults=mobile
+      ?{name:'모바일 기본값',resolution:'640',samples:'8',bounces:'2',advanced:true}
+      :{name:'데스크톱 기본값',resolution:'1280',samples:'16',bounces:'3',advanced:true};
+    try{
+      const saved=JSON.parse(localStorage.getItem(STORAGE_PREFIX+deviceKey)||'null');
+      if(saved){
+        const resolution=['320','640','960','1280','1920'].includes(saved.resolution)?saved.resolution:defaults.resolution;
+        const samples=['4','8','16','32'].includes(saved.samples)?saved.samples:defaults.samples;
+        const bounces=['1','2','3','4'].includes(saved.bounces)?saved.bounces:defaults.bounces;
+        return {name:mobile?'모바일 저장 설정':'데스크톱 저장 설정',resolution,samples,bounces,advanced:typeof saved.advanced==='boolean'?saved.advanced:defaults.advanced};
+      }
+    }catch(error){
+      // 저장 데이터가 손상되었거나 localStorage를 사용할 수 없으면 기본값을 사용한다.
+    }
+    return {...defaults,deviceKey};
+  }
+
+  function updateProfileText(name){
+    const height=Number(S.resolution)*9/16;
+    profileElement.textContent=`${name} · 해상도 ${S.resolution}×${height} · 표본 ${S.samples}개 · 반사 ${S.bounces}회 · 고급 효과 ${S.advanced?'켬':'끔'}`;
+  }
+
+  function saveDeviceProfile(){
+    const deviceKey=isMobileDevice()?'mobile':'desktop';
+    try{
+      localStorage.setItem(STORAGE_PREFIX+deviceKey,JSON.stringify({
+        resolution:S.resolution,
+        samples:S.samples,
+        bounces:S.bounces,
+        advanced:S.advanced
+      }));
+    }catch(error){
+      // 비공개 모드 등에서 저장이 차단되어도 현재 세션 설정은 계속 사용할 수 있다.
+    }
+  }
+
+  // 기기별 기본 프로파일과 저장된 사용자 설정을 적용한다.
   const initialProfile=chooseInitialProfile();
   for(const id of ['resolution','samples','bounces']){
     S[id]=initialProfile[id];
@@ -34,7 +82,7 @@
   }
   S.advanced=initialProfile.advanced;
   document.querySelector('#ui .ctl[data-id="advanced"] input').checked=S.advanced;
-  document.querySelector('#profile').textContent=`자동 시작 설정: ${initialProfile.name} · ${S.resolution}×${Number(S.resolution)*9/16} · ${S.samples}표본 · ${S.bounces}회 반사 · 고급 효과 ${S.advanced?'켬':'끔'}`;
+  updateProfileText(initialProfile.name);
   const rasterVS=`#version 300 es
   layout(location=0) in vec3 aPos;
   layout(location=1) in vec3 aNormal;
