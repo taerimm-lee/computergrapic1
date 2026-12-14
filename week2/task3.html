@@ -3,14 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>나만의 태양계 — 2주차 변환</title>
+<title>2주차 변환 실습 — Task 3 (지구·달·인공위성 공전과 자전)</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d14; }
   canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
   #msg { position: fixed; inset: 0; display: grid; place-items: center;
          color: #e7ecf3; font: 15px/1.6 system-ui, sans-serif; padding: 2rem; text-align: center; }
-  /* id 선택자가 브라우저 기본 [hidden] 규칙을 이기므로 여기서 다시 감춰 준다.
-     이걸 빠뜨리면 보이지 않는 오버레이가 캔버스를 덮어 마우스가 먹지 않는다. */
   #msg[hidden] { display: none; }
 </style>
 </head>
@@ -20,93 +18,65 @@
 
 <script>
 /* ============================================================================
-   나만의 태양계 — 2주차 「변환 실습」에서 내보낸 코드
-   ----------------------------------------------------------------------------
-   이 파일은 실습 도구에서 직접 넣은 변환 값을 그대로 코드로 옮긴 것입니다.
-   조작 UI 는 없고, 시간 t 가 자동으로 흘러가며 장면이 움직입니다.
-
-   [읽는 순서]
-     1. 내가 설계한 변환   ← 실습에서 입력한 값이 여기에 있습니다. 먼저 여기를 보세요
-     2. 4x4 행렬 계산      ← 1번이 쓰는 도구
-     3. 메시 만들기        ← 구와 인공위성 모양
-     4. 셰이더            ← GPU 에게 주는 프로그램 (3주차에 배웁니다)
-     5. 그리기 루프        ← 매 프레임 t 를 늘리고 다시 그린다
-
-   [내 저장소에 올리기]
-     이 파일을 저장소의 week2 폴더에 넣고 commit + push 하세요.
-     GitHub Pages 를 켜 두었다면 아래 주소로 바로 열립니다.
-       https://<username>.github.io/<저장소이름>/week2/task.html
-
-   [조작]
-     마우스 드래그 - 시점 회전 / 휠 - 확대 축소
+   컴퓨터그래픽스 2주차 과제 — Task 3 (정규화 좌표계에서의 공전·자전 복합 변환)
+   - 파일 경로: week2/task3.html
+   - 조작: 마우스 드래그(시점 회전), 마우스 휠(확대/축소)
    ============================================================================ */
 'use strict';
 
 /* ══════════════════════════════════════════════════════════════════════════
-   1. 내가 설계한 변환
-   ──────────────────────────────────────────────────────────────────────────
-   각 함수는 시간 t 를 받아 그 물체의 4x4 모델 행렬을 돌려줍니다.
-   실습 도구에서 위에서 아래로 놓았던 행렬을 순서대로 오른쪽에 곱합니다.
-   즉 M = M1 · M2 · M3 이고, 정점에는 오른쪽 것부터 적용됩니다.
+   1. 천체별 모델 변환 행렬 (M = M1 · M2 · ... · Mn, 정점에는 오른쪽부터 적용)
    ══════════════════════════════════════════════════════════════════════════ */
-
-/* 도(degree)를 라디안으로 바꿉니다. 실습 도구의 deg() 와 같습니다. */
 const deg = d => d * Math.PI / 180;
 
-/* 지구 — 실습 도구에서 놓은 순서 그대로입니다 */
+/* 지구: 원점 위치에서 Z축 기준 자전 후 정규화 크기로 스케일 */
 function earthMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.rotateZ(M, M, deg(t * 360));   // 회전 Rz(t*360도)
-  M = M4.scale(M, M, [0.3, 0.3, 0.3]);   // 크기 S(0.3, 0.3, 0.3)
+  M = M4.rotateZ(M, M, deg(t * 360));
+  M = M4.scale(M, M, [0.3, 0.3, 0.3]);
   return M;
 }
 
-/* 달 — 실습 도구에서 놓은 순서 그대로입니다 */
+/* 달: 지구 중심 공전(Rz) -> 궤도 거리 이동(T) -> 동주기 방향 정렬(Rz 180) -> 크기(S) */
 function moonMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.rotateZ(M, M, deg(t * 13.2));   // 회전 Rz(t*13.2도)
-  M = M4.translate(M, M, [0.85, 0, 0]);   // 이동 T(0.85, 0, 0)
-  M = M4.rotateZ(M, M, deg(180));   // 회전 Rz(180도)
-  M = M4.scale(M, M, [0.15, 0.15, 0.15]);   // 크기 S(0.15, 0.15, 0.15)
+  M = M4.rotateZ(M, M, deg(t * 13.2));
+  M = M4.translate(M, M, [0.85, 0, 0]);
+  M = M4.rotateZ(M, M, deg(180));
+  M = M4.scale(M, M, [0.15, 0.15, 0.15]);
   return M;
 }
 
-/* 인공위성 — 실습 도구에서 놓은 순서 그대로입니다 */
+/* 인공위성: 궤도 경사각(Rx) -> 공전(Rz) -> 궤도 반지름 이동(T) -> 자체 자전(Ry) -> 크기(S) */
 function satelliteMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.rotateX(M, M, deg(53.16));   // 회전 Rx(53.16도)
-  M = M4.rotateZ(M, M, deg(t * 100));   // 회전 Rz(t*100도)
-  M = M4.translate(M, M, [0.5, 0, 0]);   // 이동 T(0.5, 0, 0)
-  M = M4.scale(M, M, [0.08, 0.08, 0.08]);   // 크기 S(0.08, 0.08, 0.08)
+  M = M4.rotateX(M, M, deg(53.16));
+  M = M4.rotateZ(M, M, deg(t * 100));
+  M = M4.translate(M, M, [0.5, 0, 0]);
+  M = M4.rotateY(M, M, deg(t * 180));
+  M = M4.scale(M, M, [0.08, 0.08, 0.08]);
   return M;
 }
 
-
-/* 축의 표시 범위 — 실습 도구의 「축 범위」 값입니다. */
+/* 정규화 좌표계 축 범위 */
 const RANGE = { x: 1, y: 1, z: 1 };
 
-/* 물체 목록 — 색과 모양, 그리고 위에서 정의한 변환 함수를 묶습니다. */
 const OBJECTS = [
   { name: '지구', color: [0.35, 0.60, 0.95], shape: 'sphere', matrix: earthMatrix },
   { name: '달', color: [0.78, 0.78, 0.82], shape: 'sphere', matrix: moonMatrix },
   { name: '인공위성', color: [0.95, 0.72, 0.35], shape: 'satellite', matrix: satelliteMatrix },
 ];
 
-/* 시간이 흐르는 속도와 되돌아가는 지점 (실습 도구와 같은 규칙) */
 const T_SPEED = 0.5;
 const T_MAX = 20;
 
 /* ══════════════════════════════════════════════════════════════════════════
-   2. 4x4 행렬 계산
-   ──────────────────────────────────────────────────────────────────────────
-   WebGL 은 행렬을 "열 우선(column-major)" 으로 받습니다.
-   즉 배열의 앞 4개가 1열, 다음 4개가 2열입니다. m[12], m[13], m[14] 가 이동 성분입니다.
+   2. 4x4 행렬 연산 유틸리티 (Column-major)
    ══════════════════════════════════════════════════════════════════════════ */
 const M4 = {
   create: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
   identity: o => { o.set([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); return o; },
 
-  /* o = a · b */
   multiply: (o, a, b) => {
     const r = new Float32Array(16);
     for (let c = 0; c < 4; c++)
@@ -144,7 +114,6 @@ const M4 = {
     return M4.multiply(o, a, t);
   },
 
-  /* 카메라 행렬 — eye 에서 center 를 바라본다 (4주차에 배웁니다) */
   lookAt: (o, eye, center, up) => {
     let zx = eye[0]-center[0], zy = eye[1]-center[1], zz = eye[2]-center[2];
     const zl = Math.hypot(zx, zy, zz) || 1; zx/=zl; zy/=zl; zz/=zl;
@@ -158,14 +127,12 @@ const M4 = {
     return o;
   },
 
-  /* 원근 투영 행렬 (4주차에 배웁니다) */
   perspective: (o, fovy, aspect, near, far) => {
     const f = 1 / Math.tan(fovy/2), nf = 1 / (near - far);
     o.set([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
     return o;
   },
 
-  /* 법선 행렬 = transpose(inverse(M)) 의 좌상단 3x3 (5주차 조명에서 씁니다) */
   normalFrom: m => {
     const a00=m[0],a01=m[1],a02=m[2], a10=m[4],a11=m[5],a12=m[6], a20=m[8],a21=m[9],a22=m[10];
     const b01 = a22*a11 - a12*a21, b11 = -a22*a10 + a12*a20, b21 = a21*a10 - a11*a20;
@@ -181,16 +148,13 @@ const M4 = {
 };
 
 /* ══════════════════════════════════════════════════════════════════════════
-   3. 메시 만들기 — 회전체
-   ──────────────────────────────────────────────────────────────────────────
-   (반지름, 높이) 점들을 y 축 둘레로 돌려서 삼각형을 만듭니다. 4주차에 자세히 배웁니다.
+   3. 메시 생성 (회전체 프로파일)
    ══════════════════════════════════════════════════════════════════════════ */
 function revolution(profile, seg) {
   const pos = [], nrm = [], idx = [], rows = profile.length;
   for (let i = 0; i < rows; i++) {
     const r = profile[i][0], y = profile[i][1];
     const pp = profile[Math.max(i-1, 0)], pn = profile[Math.min(i+1, rows-1)];
-    // 접선 (dr, dy) 를 +90도 돌린 (-dy, dr) 이 바깥을 향하는 법선이다
     const dr = pn[0]-pp[0], dy = pn[1]-pp[1];
     const nl = Math.hypot(dr, dy) || 1;
     const nr = -dy/nl, ny = dr/nl;
@@ -209,7 +173,6 @@ function revolution(profile, seg) {
   return { pos: new Float32Array(pos), nrm: new Float32Array(nrm), idx: new Uint16Array(idx) };
 }
 
-/* 구의 옆모습 — 반원 */
 const sphereProfile = (R, steps) => {
   const p = [];
   for (let i = 0; i <= steps; i++) {
@@ -218,11 +181,10 @@ const sphereProfile = (R, steps) => {
   }
   return p;
 };
-/* 원기둥의 옆모습 */
 const cylinderProfile = (R, H) => [[0, H/2], [R, H/2], [R, -H/2], [0, -H/2]];
 
 /* ══════════════════════════════════════════════════════════════════════════
-   4. WebGL 준비와 셰이더
+   4. WebGL2 컨텍스트 및 셰이더 초기화
    ══════════════════════════════════════════════════════════════════════════ */
 const cv = document.getElementById('cv');
 const gl = cv.getContext('webgl2');
@@ -233,7 +195,6 @@ if (!gl) {
   throw new Error('no webgl2');
 }
 
-/* 정점 셰이더 — 정점 하나하나에 대해 실행됩니다 */
 const VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
@@ -242,10 +203,9 @@ uniform mat3 uN;
 out vec3 vN;
 void main(){
   vN = uN * aNormal;
-  gl_Position = uVP * uM * vec4(aPos, 1.0);   // 여기가 M · v 입니다
+  gl_Position = uVP * uM * vec4(aPos, 1.0);
 }`;
 
-/* 프래그먼트 셰이더 — 픽셀 하나하나에 대해 실행됩니다 */
 const FS = `#version 300 es
 precision highp float;
 in vec3 vN;
@@ -256,7 +216,6 @@ void main(){
   o = vec4(pow(uColor * (0.28 + 0.72*d), vec3(1.0/2.2)), 1.0);
 }`;
 
-/* 선(축과 격자)용 셰이더 */
 const VSL = `#version 300 es
 layout(location=0) in vec3 aPos;
 uniform mat4 uVP, uM;
@@ -324,7 +283,6 @@ const MESH = {
   }),
 };
 
-/* 축과 격자용 선 버퍼 */
 function lineBuf(cap) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -355,18 +313,18 @@ function drawLines(L, color, vp, m) {
 const gridBuf = lineBuf(400), axesBuf = lineBuf(24);
 
 /* ══════════════════════════════════════════════════════════════════════════
-   5. 카메라 — 마우스로 돌려 보기
+   5. 카메라 제어
    ══════════════════════════════════════════════════════════════════════════ */
-const cam = { yaw: 0.7, pitch: 0.42, dist: 9 };
+const cam = { yaw: 0.78, pitch: 0.45, dist: 3.2 };
 let dragging = false, px = 0, py = 0;
 
 cv.addEventListener('pointerdown', e => {
   dragging = true; px = e.clientX; py = e.clientY;
-  cv.setPointerCapture(e.pointerId);            // 캔버스 밖으로 나가도 계속 따라온다
+  cv.setPointerCapture(e.pointerId);
 });
 cv.addEventListener('pointermove', e => {
   if (!dragging) return;
-  const k = Math.PI * 2 / cv.clientHeight;      // 화면 높이만큼 끌면 한 바퀴
+  const k = Math.PI * 2 / cv.clientHeight;
   cam.yaw -= (e.clientX - px) * k;
   cam.pitch += (e.clientY - py) * k;
   cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch));
@@ -380,7 +338,6 @@ cv.addEventListener('wheel', e => {
   cam.dist = Math.max(0.5, Math.min(200, cam.dist * Math.exp(e.deltaY * 0.001)));
 }, { passive: false });
 
-/* z 축이 위인 좌표계입니다 (실습 도구와 같습니다) */
 function cameraEye() {
   const cp = Math.cos(cam.pitch);
   return [cam.dist * cp * Math.cos(cam.yaw),
@@ -389,7 +346,7 @@ function cameraEye() {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   6. 그리기 루프 — 매 프레임 t 를 늘리고 다시 그린다
+   6. 렌더링 루프
    ══════════════════════════════════════════════════════════════════════════ */
 const vp = M4.create(), view = M4.create(), proj = M4.create();
 let t = 0, last = performance.now();
@@ -398,11 +355,9 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
 
-  // 시간 자동 증가 — T_MAX 에 닿으면 처음으로 되돌아간다
   t += dt * T_SPEED;
   if (t >= T_MAX) t = 0;
 
-  // 캔버스 크기를 화면에 맞춘다
   const dpr = window.devicePixelRatio || 1;
   const w = Math.floor(cv.clientWidth * dpr), h = Math.floor(cv.clientHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -415,12 +370,10 @@ function frame(now) {
   const rx = RANGE.x, ry = RANGE.y, rz = RANGE.z;
   const R = Math.max(rx, ry, rz);
 
-  // 뷰 · 투영 행렬
   M4.lookAt(view, cameraEye(), [0,0,0], [0,0,1]);
   M4.perspective(proj, Math.PI/4, cv.width/cv.height, R*0.002, R*60);
   M4.multiply(vp, proj, view);
 
-  // 격자와 축
   let k = 0;
   for (let i = 0; i <= 8; i++) {
     const u = -1 + 2*i/8;
@@ -433,11 +386,10 @@ function frame(now) {
   putLines(axesBuf, 6);
   drawLines(axesBuf, [0.34,0.40,0.50], vp);
 
-  // 물체 — 여기서 1번에서 만든 변환 함수를 부릅니다
   gl.useProgram(prog);
   gl.uniformMatrix4fv(U.uVP, false, vp);
   for (const o of OBJECTS) {
-    const M = o.matrix(t);                       // ← 내가 설계한 변환
+    const M = o.matrix(t);
     gl.uniformMatrix4fv(U.uM, false, M);
     gl.uniformMatrix3fv(U.uN, false, M4.normalFrom(M));
     gl.uniform3fv(U.uColor, o.color);
