@@ -52,35 +52,37 @@
 
 /* 도(degree)를 라디안으로 바꿉니다. 실습 도구의 deg() 와 같습니다. */
 const deg = d => d * Math.PI / 180;
+const S_NDC = 0.0000023;
 
 /* 지구 — 실습 도구에서 놓은 순서 그대로입니다 */
 function earthMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.scale(M, M, [0.0000025, 0.0000025, 0.0000025]);   // 크기(균등) 0.0000025배
-  M = M4.rotateZ(M, M, deg(t * 360));   // 회전 Rz(t*360도)
-  M = M4.scale(M, M, [6371, 6371, 6371]);   // 크기 S(6371, 6371, 6371)
+  M = M4.scale(M, M, [S_NDC, S_NDC, S_NDC]);   // 공통 NDC 축소
+  M = M4.rotateZ(M, M, deg(t * 360));   // 지구 자전
+  M = M4.scale(M, M, [6371, 6371, 6371]);   // 지구 반지름 크기
   return M;
 }
 
 /* 달 — 실습 도구에서 놓은 순서 그대로입니다 */
 function moonMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.scale(M, M, [0.0000025, 0.0000025, 0.0000025]);   // 크기(균등) 0.0000025배
-  M = M4.rotateZ(M, M, deg(t * 13.2));   // 회전 Rz(t*13.2도)
-  M = M4.translate(M, M, [384400, 0, 0]);   // 이동 T(384400, 0, 0)
-  M = M4.rotateZ(M, M, deg(180));   // 회전 Rz(180도)
-  M = M4.scale(M, M, [1737, 1737, 1737]);   // 크기 S(1737, 1737, 1737)
+  M = M4.scale(M, M, [S_NDC, S_NDC, S_NDC]);   // 공통 NDC 축소
+  M = M4.rotateZ(M, M, deg(t * 13.2));   // 달 공전
+  M = M4.translate(M, M, [384400, 0, 0]);   // 달 궤도 반지름 이동
+  M = M4.rotateZ(M, M, deg(180));   // 달 로컬 방향 보정
+  M = M4.scale(M, M, [1737, 1737, 1737]);   // 달 반지름 크기
   return M;
 }
 
 /* 인공위성 — 실습 도구에서 놓은 순서 그대로입니다 */
 function satelliteMatrix(t) {
   let M = M4.identity(M4.create());
-  M = M4.scale(M, M, [0.0000025, 0.0000025, 0.0000025]);   // 크기(균등) 0.0000025배
-  M = M4.rotateX(M, M, deg(53.16));   // 회전 Rx(53.16도)
-  M = M4.rotateZ(M, M, deg(t * 100));   // 회전 Rz(t*100도)
-  M = M4.translate(M, M, [6840.85, 0, 0]);   // 이동 T(6840.85, 0, 0)
-  M = M4.scale(M, M, [0.03, 0.03, 0.03]);   // 크기 S(0.03, 0.03, 0.03)
+  M = M4.scale(M, M, [S_NDC, S_NDC, S_NDC]);   // 공통 NDC 축소
+  M = M4.rotateX(M, M, deg(53.16));   // 궤도 경사각
+  M = M4.rotateZ(M, M, deg(t * 100));   // 위성 공전
+  M = M4.translate(M, M, [6840.85, 0, 0]);   // 위성 궤도 반지름 이동
+  M = M4.rotateZ(M, M, deg(180));   // 로컬 +X 지구 향하게 180도 회전
+  M = M4.scale(M, M, [0.03, 0.03, 0.03]);   // 위성 크기
   return M;
 }
 
