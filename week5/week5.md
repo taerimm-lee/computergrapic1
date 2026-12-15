@@ -69,11 +69,11 @@
 
 | 앰버 점광원 소등 | 시안 방향광 소등 |
 |---|---|
-| ![앰버 점광원 소등](images/실습2_pointoff.png) | ![시안 방향광 소등](images/실습2_directionaloff.png) |
+| ![앰버 점광원 소등](images/실습2_pointoff.png) | ![시안 방향광 소등](images/실습2_spotoff.png) |
 
 | 핑크 스포트라이트 소등 | 최종 결과 |
 |---|---|
-| ![핑크 스포트라이트 소등](images/실습2_spotoff.png) | ![실습 2 최종 화면](images/실습2_전체.png) |
+| ![핑크 스포트라이트 소등](images/실습2_directionaloff.png) | ![실습 2 최종 화면](images/실습2_전체.png) |
 
 ### 4. AI 활용 및 수정 내역
 
